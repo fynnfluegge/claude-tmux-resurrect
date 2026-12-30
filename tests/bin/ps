@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Stand-in for `ps -o pid= -o tty= -o etime= -o args=`: prints the processes of the test.
-cat "$BOX/processes" 2>/dev/null
-exit 0
