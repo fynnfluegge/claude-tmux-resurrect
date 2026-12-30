@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Stand-in for tmux, so that the tests never talk to a real server. Its state is in $BOX:
+#   server_start  start time of the server; without this file there is no server
+#   panes         one pane per line, with the names of the fields in the first line
+#   options/      one file per global option
+#   log           every call
+
+[ "$1" != -u ] || shift
+[ -f "$BOX/server_start" ] || { echo "no server running" >&2; exit 1; }
+echo "$*" >>"$BOX/log"
+command=$1
+shift
+
+case $command in
+    list-panes) # -a -F <format>
+        FORMAT=$3 awk -F'\t' '
+            NR == 1 { for (i = 1; i <= NF; i++) field[i] = "#{" $i "}"; n = NF; next }
+            {
+                line = ENVIRON["FORMAT"]
+                for (i = 1; i <= n; i++)
+                    if (at = index(line, field[i]))
+                        line = substr(line, 1, at - 1) $i substr(line, at + length(field[i]))
+                print line
+            }' "$BOX/panes"
+        ;;
+    display-message) # -p "#{start_time}", or a message
+        [ "$1" != -p ] || cat "$BOX/server_start"
+        ;;
+    set-option)
+        case $1 in
+            -g) printf '%s' "$3" >"$BOX/options/$2" ;;
+            -ga) printf '%s' "$3" >>"$BOX/options/$2" ;;
+            -p) # -t <pane> <option> <value>: the only pane option is the note, in the last field
+                VALUE=$5 awk -F'\t' -v OFS='\t' -v pane="$3" \
+                    '$1 == pane { $NF = ENVIRON["VALUE"] } { print }' "$BOX/panes" >"$BOX/panes.new"
+                mv "$BOX/panes.new" "$BOX/panes"
+                ;;
+        esac
+        ;;
+    show-option) cat "$BOX/options/$2" 2>/dev/null ;; # -gqv <option>
+    new-window | new-session) echo %99 ;;
+esac
+exit 0
