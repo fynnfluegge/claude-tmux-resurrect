@@ -37,6 +37,17 @@ setup() { setup_sandbox; }
     snapshot_is "$(row main 1 1 claude bbbb)"
 }
 
+@test "knows the session that was chosen in the picker of claude --resume" {
+    add_pane main 1 1 "$WORK" claude
+    add_process "claude --resume" # which one can't be seen here
+    add_record chosen
+    add_conversation chosen
+    touch -t 202001010000 "$HOME"/.claude/projects/*/chosen.jsonl
+    add_conversation newer
+    save
+    snapshot_is "$(row main 1 1 claude chosen)"
+}
+
 @test "leaves out a session without a conversation, and says so" {
     add_pane main 1 1 "$WORK" claude
     add_process claude
