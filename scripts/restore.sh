@@ -23,7 +23,7 @@ is_open() { # <session> <window> <pane> <agent> <id>
             { claude_records; agent_processes; } |
                 awk -F'\t' '$1 == "record" { id[$2] = $3; next } $2 in id { print id[$2] }'
             list_panes | agent_panes | cut -f 8
-        } | grep -qxF -- "$5"
+        } | ID=$5 awk '$0 "" == ENVIRON["ID"] { found = 1 } END { exit !found }'
     else
         list_panes | agent_panes | SESSION=$1 WINDOW=$2 PANE=$3 awk -F'\t' '
             $2 "" == ENVIRON["SESSION"] && $3 == ENVIRON["WINDOW"] && $4 == ENVIRON["PANE"] && $7 == "codex" { found = 1 }
