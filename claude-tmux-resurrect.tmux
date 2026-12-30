@@ -33,9 +33,12 @@ add_hook post-save-all "$save" \
     "(show_output 2>/dev/null || export CLAUDE_RESURRECT_QUIET=1; $save >/dev/null 2>&1 &)"
 add_hook post-restore-all "$restore" "($restore >/dev/null 2>&1 &)"
 
+# This key runs the save of tmux-resurrect, which includes ours. Saving only the sessions wouldn't
+# do: once windows were closed or moved, they no longer fit the layout that was saved before.
 save_key=$(option save-key S)
 if [ "$save_key" != none ]; then
-    tmux bind-key -N 'Sessions: save agent sessions now' "$save_key" run-shell -b "$save >/dev/null 2>&1"
+    tmux bind-key -N 'Sessions: save layout and agent sessions' "$save_key" \
+        run-shell '#{q:@resurrect-save-script-path}'
 fi
 pick_key=$(option pick-key none)
 if [ "$pick_key" != none ]; then

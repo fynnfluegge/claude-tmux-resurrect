@@ -35,7 +35,9 @@ tmux-resurrect will start a second one.
 | --- | ------ |
 | `prefix + Ctrl-s` | Save the layout (tmux-resurrect) and all agent sessions |
 | `prefix + Ctrl-r` | Restore the layout (tmux-resurrect) and resume each session in its pane |
-| `prefix + S` | Save only the agent sessions |
+| `prefix + S` | Another key to save, the same as `prefix + Ctrl-s` |
+
+The layout and the sessions are always saved together, so each session finds its window again.
 
 Nothing is saved by itself: press `prefix + Ctrl-s` before you quit tmux or restart your
 computer. [tmux-continuum](https://github.com/tmux-plugins/tmux-continuum) can do that for you.
@@ -58,7 +60,7 @@ resumed, so it isn't saved either.
 
 | Option | Default | |
 | ------ | ------- | --- |
-| `@claude-resurrect-save-key` | `S` | Key to save only the agent sessions. `none` for no key |
+| `@claude-resurrect-save-key` | `S` | The other key to save. `none` for no key |
 | `@claude-resurrect-pick-key` | `none` | Key to choose which of the saved sessions to resume, in a popup. Needs [fzf](https://github.com/junegunn/fzf) |
 
 Set them before the line that runs tpm:
@@ -76,11 +78,13 @@ session to `~/.local/share/tmux/claude-tmux-resurrect/sessions.tsv` (or below
 `$XDG_DATA_HOME`).
 
 That file is not an official interface. If Claude ever stops writing it, the plugin falls back
-to the newest conversations in the pane's folder and tells you how many it had to guess.
-Several sessions in one folder can then end up in each other's pane.
+to the newest conversation in the pane's folder and tells you how many it had to guess. Several
+sessions in the same folder are then left out, because a guess could swap them.
 
 The snapshot from before the last tmux restart is kept as `sessions.tsv.bak`, in case you save
-before you restore. To use it, rename it to `sessions.tsv` and press `prefix + Ctrl-r`.
+before you restore. To use it, rename it to `sessions.tsv`, go back to the layout from that time
+([how to](https://github.com/tmux-plugins/tmux-resurrect/blob/master/docs/restoring_previously_saved_environment.md))
+and press `prefix + Ctrl-r`.
 
 The plugin runs from tmux-resurrect's `post-save-all` and `post-restore-all` hooks. If you use
 those yourself, your commands stay in place and run as well.

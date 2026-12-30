@@ -47,14 +47,15 @@ has_snapshot() { [ -s "$SNAPSHOT" ]; }
 @test "works from a folder with spaces and quotes" {
     mkdir "$BOX/it's a \"plugin\""
     cp -R "$REPO/claude-tmux-resurrect.tmux" "$REPO/scripts" "$BOX/it's a \"plugin\""
+    printf R >"$BOX/options/@claude-resurrect-pick-key"
     load_plugin "$BOX/it's a \"plugin\""
     add_claude main 1 1 aaaa
     run_hook post-save-all
     wait_until has_snapshot
 
     rm "$SNAPSHOT"
-    sh -c "$(sed -n "s/^bind-key .* S run-shell -b //p" "$BOX/log")"
-    has_snapshot
+    pick=$(sed -n 's/^bind-key .* R display-popup .* 50% //p' "$BOX/log")
+    [ "$(sh -c "$pick")" = "no saved sessions" ]
 }
 
 @test "an automatic save of tmux-continuum shows no message" {
@@ -71,9 +72,9 @@ has_snapshot() { [ -s "$SNAPSHOT" ]; }
     wait_until grep -q "display-message -d" "$BOX/log"
 }
 
-@test "binds prefix + S to save, and no key to pick" {
+@test "prefix + S saves the layout too, and no key is bound to pick" {
     load_plugin
-    grep -q "^bind-key -N Sessions: save agent sessions now S run-shell " "$BOX/log"
+    grep -qxF "bind-key -N Sessions: save layout and agent sessions S run-shell #{q:@resurrect-save-script-path}" "$BOX/log"
     [ "$(grep -c '^bind-key' "$BOX/log")" -eq 1 ]
 }
 

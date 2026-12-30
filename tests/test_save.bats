@@ -118,17 +118,31 @@ setup() { setup_sandbox; }
 
 # --- a claude that keeps no record ---
 
-@test "without records it takes the newest conversations of the folder, each once" {
+@test "without records it takes the newest conversation of the folder" {
     add_pane main 1 1 "$WORK" claude
     add_process claude
-    add_pane main 1 2 "$WORK" claude
-    add_process claude
-    for id in old middle new; do add_conversation "$id"; done
+    tail -1 "$BOX/panes" | sed 's/main/shared/' >>"$BOX/panes" # a second session with the same pane
+    add_conversation old
     touch -t 202001010000 "$HOME"/.claude/projects/*/old.jsonl
-    touch -t 202101010000 "$HOME"/.claude/projects/*/middle.jsonl
+    add_conversation new
     run save
-    [ "$output" = "saved 2 agent sessions, 2 of them guessed" ]
-    snapshot_is "$(row main 1 1 claude new; row main 1 2 claude middle)"
+    [ "$output" = "saved 1 agent session, 1 of them guessed" ]
+    snapshot_is "$(row main 1 1 claude new)"
+}
+
+@test "without records it leaves out sessions that it could swap" {
+    for pane in 1 2; do
+        add_pane main 1 $pane "$WORK" claude
+        add_process claude
+        add_conversation "talk$pane"
+    done
+    mkdir "$BOX/other"
+    add_pane main 2 1 "$BOX/other" claude
+    add_process claude
+    add_conversation aaaa "$BOX/other"
+    run save
+    [ "$output" = "saved 1 agent session, 1 of them guessed, left out 2 that can't be told apart" ]
+    snapshot_is "$(row main 2 1 claude aaaa "$BOX/other")"
 }
 
 @test "without records it doesn't guess about a session that restore resumed" {

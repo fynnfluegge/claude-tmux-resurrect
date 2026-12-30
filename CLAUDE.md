@@ -42,7 +42,8 @@ Both find running sessions with `agent_panes` in `scripts/lib.sh`, which joins t
   it can show claude as its version number.
 - **Records**, `~/.claude/sessions/<pid>.json`. Claude keeps this file about itself while it runs,
   with the current session id, also after `/clear` and `/resume`. It is not an official interface.
-  Without it, `save.sh` guesses the newest conversation of the folder.
+  Without it, `save.sh` guesses the newest conversation of the folder, unless several sessions run
+  there, because it could swap them.
 
 Two more things are easy to get wrong:
 
@@ -53,6 +54,8 @@ Two more things are easy to get wrong:
 
 ## What has to stay true
 
+- Every session comes back in its own window. That only works if the layout is saved at the same
+  time, so `save.sh` runs from the hook of tmux-resurrect and never on its own.
 - The last good snapshot is never lost. An empty save doesn't replace one from before a tmux
   restart, and nothing is written if tmux can't be reached.
 - Restore only types into a pane that is idle at a shell in the saved folder. It can be run again at
