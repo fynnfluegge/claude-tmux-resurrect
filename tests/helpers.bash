@@ -1,102 +1,111 @@
-# shellcheck shell=bash
-# Every test gets its own home folder, and stand-ins for tmux and ps (tests/bin), so nothing here
-# can reach your own tmux server or sessions. bats removes the files of a test by itself.
+#!/usr/bin/env bash
+# Shared helpers for the agent-session test suite.
+#
+# Strategy:
+#  - SCRIPTS points at the scripts under test (../scripts), resolved relative to the
+#    test file so this works wherever the repo is checked out.
+#  - Each test gets an isolated $TEST_TMP: a fake HOME for ~/.claude/projects, and a
+#    stub bin dir prepended to PATH so `tmux`, `claude` and friends are captured
+#    instead of touching your real environment.
+#  - tmux is stubbed by a recording script that logs calls and answers a few
+#    queries from fixture files, so save/restore/migrate logic can run headless.
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# BATS_TEST_DIRNAME is the dir of the .bats file.
+SCRIPTS="$(cd "${BATS_TEST_DIRNAME:-$(dirname "${BASH_SOURCE[0]}")}/../scripts" && pwd)"
+REPO_ROOT="$(cd "$SCRIPTS/.." && pwd)"
+# the tmux-session-tag plugin hook, resolved from the repo root (not $HOME).
+HOOK_SCRIPT="$REPO_ROOT/tmux-session-tag/scripts/tag-pane.sh"
+
+# --- isolation -------------------------------------------------------------
 
 setup_sandbox() {
-    export BOX="$BATS_TEST_TMPDIR"
-    export HOME="$BOX/home" XDG_DATA_HOME="$BOX/data" PATH="$REPO/tests/bin:$PATH"
-    export TMUX_TMPDIR="$BOX" # if the stand-in were missing, the real tmux would find no server
-    unset TMUX TMUX_PANE CLAUDE_CONFIG_DIR CLAUDE_RESURRECT_QUIET
-    WORK="$BOX/work"
-    SNAPSHOT="$BOX/data/tmux/claude-tmux-resurrect/sessions.tsv"
-    mkdir -p "$HOME" "$WORK" "$BOX/options"
-
-    echo $(($(date +%s) - 60)) >"$BOX/server_start"
-    printf '%s\t' pane_id session_name window_index pane_index pane_current_path '?automatic-rename,,#{window_name}' \
-        pane_tty pane_current_command session_id >"$BOX/panes"
-    echo @claude-resurrect-note >>"$BOX/panes"
-    N=0
+    TEST_TMP="$(mktemp -d "${BATS_TMPDIR:-/tmp}/wt-test.XXXXXX")"
+    STUB_BIN="$TEST_TMP/bin"
+    FAKE_HOME="$TEST_TMP/home"
+    TMUX_LOG="$TEST_TMP/tmux-calls.log"
+    PANES_FIXTURE="$TEST_TMP/panes.tsv"      # what the tmux stub returns for list-panes -a
+    mkdir -p "$STUB_BIN" "$FAKE_HOME/.claude/projects"
+    : >"$TMUX_LOG"
+    : >"$PANES_FIXTURE"
+    PATH="$STUB_BIN:$PATH"
+    install_tmux_stub
+    install_ps_stub
 }
 
-save() { "$REPO/scripts/save.sh"; }
-restore() { "$REPO/scripts/restore.sh" "$@"; }
-
-# --- what is running ---
-
-add_pane() { # <session> <window> <pane> [folder] [command]: its id is %1 for the first one, then %2 ...
-    N=$((N + 1))
-    printf '%s\t' "%$N" "$1" "$2" "$3" "${4:-$WORK}" code "/dev/ttys$N" "${5:-zsh}" "\$$1" >>"$BOX/panes"
-    echo >>"$BOX/panes"
+teardown_sandbox() {
+    [ -n "$TEST_TMP" ] && rm -rf "$TEST_TMP"
 }
 
-set_command() { # <pane id> <command>: what the pane shows as its current command
-    awk -F'\t' -v OFS='\t' -v pane="$1" -v command="$2" \
-        '$1 == pane { $8 = command } { print }' "$BOX/panes" >"$BOX/panes.new"
-    mv "$BOX/panes.new" "$BOX/panes"
+# --- tmux stub -------------------------------------------------------------
+# Records every call. Answers `list-panes -a -F <fmt>` from $PANES_FIXTURE, and
+# `set-option -p` by appending to a per-pane options file so tests can read tags
+# back. Everything else is logged and returns success.
+install_tmux_stub() {
+    cat >"$STUB_BIN/tmux" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >>"$TMUX_LOG"
+case "\$1" in
+    list-panes)
+        # emit the fixture verbatim (tests craft it to match the -F they expect)
+        cat "$PANES_FIXTURE" 2>/dev/null ;;
+    set-option)
+        # record tag writes: set-option -p -t <pane> <opt> <val>
+        shift
+        printf '%s\n' "set-option \$*" >>"$TEST_TMP/setopts.log" ;;
+    display-message)
+        case "\$*" in *start_time*) cat "$TEST_TMP/server_start" 2>/dev/null ;; esac ;;
+    show-options)
+        cat "$TEST_TMP/pane_session" 2>/dev/null ;;
+    new-window|new-session)
+        echo %99 ;;   # -P -F '#{pane_id}'
+    run-shell|has-session|select-window|switch-client|kill-window|list-windows)
+        : ;;  # succeed quietly
+esac
+exit 0
+STUB
+    chmod +x "$STUB_BIN/tmux"
 }
 
-add_process() { # <command line> [age]: in the last pane, with the pid 1001 for the first one, then 1002 ...
-    echo "$((1000 + N)) ttys$N ${2:-10:00} $1" >>"$BOX/processes"
+# --- ps stub ---------------------------------------------------------------
+# With fixture rows (agent_proc) it answers the scripts' `ps -A -o pid=,tty=,etime=,args=`.
+# Otherwise it passes through to the real ps, but cuts the process tree at the bats
+# process, so the result doesn't depend on whether the suite itself runs under claude.
+install_ps_stub() {
+    PROCS_FIXTURE="$TEST_TMP/procs"
+    cat >"$STUB_BIN/ps" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+    *tty=*) cat "$PROCS_FIXTURE" 2>/dev/null ;;
+    *) /bin/ps "\$@" | awk -v cut=$$ '\$1 == cut { \$2 = 1 } { print }' ;;
+esac
+STUB
+    chmod +x "$STUB_BIN/ps"
+}
+agent_proc() { # <tty> <etime> <args>; the pid is 1000 + the number in the tty
+    printf '%s %s %s %s\n' "$((1000 + ${1#ttys}))" "$1" "$2" "$3" >>"$PROCS_FIXTURE"
+}
+session_record() { # <pid> <id>: what claude writes for a running process
+    mkdir -p "$FAKE_HOME/.claude/sessions"
+    printf '{"pid":%s,"sessionId":"%s","cwd":"/x","startedAt":1}' "$1" "$2" \
+        >"$FAKE_HOME/.claude/sessions/$1.json"
 }
 
-add_record() { # <session id> [entrypoint]: the file that claude keeps about itself, for the last pane
-    mkdir -p "$HOME/.claude/sessions"
-    # the name is free text, so it can contain what the scripts search for
-    printf '{"pid":%s,"sessionId":"%s","entrypoint":"%s","name":"\\"sessionId\\":\\"wrong\\""}' \
-        $((1000 + N)) "$1" "${2:-cli}" >"$HOME/.claude/sessions/$((1000 + N)).json"
-}
-
-add_conversation() { # <session id> [folder it was started in]
-    local dir
-    dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "${2:-$WORK}" | sed 's/[^a-zA-Z0-9]/-/g')"
+# --- fake claude transcripts ----------------------------------------------
+# create ~/.claude/projects/<enc>/<id>.jsonl under FAKE_HOME for a given cwd.
+# enc mirrors claude: everything but letters and digits -> '-'.
+make_transcript() { # <cwd> <id> [mtime_touch]
+    local cwd=$1 id=$2 enc dir
+    enc=$(printf '%s' "$cwd" | sed 's/[^a-zA-Z0-9]/-/g')
+    dir="$FAKE_HOME/.claude/projects/$enc"
     mkdir -p "$dir"
-    echo '{"type":"user"}' >"$dir/$1.jsonl"
+    printf '{"type":"test"}\n' >"$dir/$id.jsonl"
 }
 
-add_claude() { # <session> <window> <pane> <session id> [folder]: a running claude with a conversation
-    add_pane "$1" "$2" "$3" "$5" claude
-    add_process claude
-    add_record "$4"
-    add_conversation "$4" "$5"
-}
+# run a script under the fake HOME so transcript lookups hit the sandbox
+with_fake_home() { HOME="$FAKE_HOME" "$@"; }
 
-# --- the snapshot ---
-
-row() { # <session> <window> <pane> <agent> <session id> [folder]
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" code "$2" "${6:-$WORK}" "$4" "$5" "$3"
-}
-
-saved() { # the same: puts it in the snapshot
-    mkdir -p "$(dirname "$SNAPSHOT")"
-    row "$@" >>"$SNAPSHOT"
-}
-
-snapshot_is() { # <rows>
-    [ "$(cat "$SNAPSHOT")" = "$1" ] || { echo "snapshot:"; cat "$SNAPSHOT"; return 1; }
-}
-
-from_before_restart() { touch -t 202001010000 "$SNAPSHOT"; }
-
-# --- what restore did ---
-
-typed() { # <pane id> <text>
-    grep -qxF -- "send-keys -t $1 -l $2" "$BOX/log" && grep -qxF -- "send-keys -t $1 Enter" "$BOX/log"
-}
-
-typed_nothing() { ! grep '^send-keys' "$BOX/log"; }
-
-opened_nothing() { ! grep -E '^new-(window|session)' "$BOX/log"; }
-
-not() { ! "$@"; } # bats ignores a plain `! command`, unless it is the last one of the test
-
-wait_until() { # <command>: tries for 5 seconds
-    local i
-    for ((i = 0; i < 50; i++)); do
-        "$@" && return 0
-        sleep 0.1
-    done
-    echo "gave up waiting for: $*"
-    return 1
+# Assert that grep finds nothing. Use this, not `! grep`: bats ignores the result of a
+# negated command unless it is the last one of the test.
+lacks() { # <grep args>
+    ! grep "$@" 2>/dev/null
 }

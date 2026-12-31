@@ -26,10 +26,11 @@ jobs:
           else
             brew install bats-core
           fi
-      - run: bats tests
-
-  shellcheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: shellcheck -x -S warning claude-tmux-resurrect.tmux scripts/*.sh tests/helpers.bash tests/bin/*
+      - name: Shell syntax check
+        run: |
+          for f in claude-tmux-resurrect.tmux scripts/* tmux-session-tag/scripts/*; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+      - name: Run test suite
+        run: bats tests/

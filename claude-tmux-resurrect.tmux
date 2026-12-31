@@ -1,44 +1,19 @@
 #!/usr/bin/env bash
-# Entry point: tpm runs this when tmux starts, and again when the config is reloaded.
+# Run by tpm when tmux starts and when the config is reloaded.
 
-dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts"
 
-quote() { # for a shell
-    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
-}
+# Piggy-back agent save/restore on resurrect's own save/restore so claude/codex
+# sessions survive a tmux-server restart with zero extra keystrokes:
+#   post-save-all    fires after resurrect writes its snapshot  -> snapshot agent sessions
+#   post-restore-all fires after every pane/window is restored  -> resume each agent by id
+# Both run detached (run-shell -b) so they never block resurrect. Restore uses --all
+# (no fzf) and skips agents that are already open, so it's safe to re-run.
+# The manual prefix + S bind still snapshots new agents between resurrect saves.
+tmux set-option -g @resurrect-hook-post-save-all "tmux run-shell -b \"'$scripts/tmux-session-save' >/dev/null 2>&1\""
+tmux set-option -g @resurrect-hook-post-restore-all "tmux run-shell -b \"'$scripts/tmux-session-restore' --all >/dev/null 2>&1\""
 
-option() { # <name> <default>
-    local value
-    value=$(tmux show-option -gqv "@claude-resurrect-$1")
-    echo "${value:-$2}"
-}
-
-# Adds a command to a hook of tmux-resurrect, after what is already there. Appending leaves the
-# existing hook untouched, and the check keeps a reload from adding the command again.
-add_hook() { # <hook> <script> <command>
-    case "$(tmux show-option -gqv "@resurrect-hook-$1")" in
-        *"$2"*) ;;
-        '') tmux set-option -g "@resurrect-hook-$1" "$3" ;;
-        *) tmux set-option -ga "@resurrect-hook-$1" $'\n'"$3" ;;
-    esac
-}
-
-save=$(quote "$dir/scripts/save.sh")
-restore=$(quote "$dir/scripts/restore.sh")
-
-# Both run in the background, so tmux-resurrect doesn't wait for them. It runs hooks in its own
-# shell, where its function show_output tells a save on a key press from an automatic one by
-# tmux-continuum. The automatic ones shouldn't show a message every few minutes.
-add_hook post-save-all "$save" \
-    "(show_output 2>/dev/null || export CLAUDE_RESURRECT_QUIET=1; $save >/dev/null 2>&1 &)"
-add_hook post-restore-all "$restore" "($restore >/dev/null 2>&1 &)"
-
-save_key=$(option save-key S)
-if [ "$save_key" != none ]; then
-    tmux bind-key -N 'Sessions: save agent sessions now' "$save_key" run-shell -b "$save >/dev/null 2>&1"
-fi
-pick_key=$(option pick-key none)
-if [ "$pick_key" != none ]; then
-    tmux bind-key -N 'Sessions: pick agent sessions to resume' "$pick_key" \
-        display-popup -E -w 70% -h 50% "$restore --pick"
-fi
+# prefix + S: snapshot every claude/codex window's session now. Restore is automatic
+# via the resurrect post-restore-all hook (tmux-session-restore --all), so there is no
+# manual restore bind — add one back if you ever want fzf subset-restore.
+tmux bind-key -N 'Sessions: save agent sessions now' S display-popup -E -b rounded -S fg="#94e2d5" -T "#[fg=#94e2d5] 󰆓 save agent sessions " -w 60% -h 20% "/bin/sh -c \"exec '$scripts/tmux-session-save'\""
