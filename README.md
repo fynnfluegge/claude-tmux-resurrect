@@ -8,7 +8,7 @@ after a restart, but it does **not** bring back the running agent process or its
 conversation. This plugin fills that gap: it snapshots each agent window's exact
 session id and resumes it into the restored window.
 
-<img width="800" alt="claude-tmux-resurrect" src="https://github.com/user-attachments/assets/2619653d-89f0-4378-9052-b659b4abd9c3" />
+<img width="800" height="750" alt="claude-tmux-resurrect-demo" src="https://github.com/user-attachments/assets/f6545554-95d8-4285-9057-3f1e39b60d4b" />
 
 ## Install
 
