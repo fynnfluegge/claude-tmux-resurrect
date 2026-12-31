@@ -14,7 +14,7 @@
 SCRIPTS="$(cd "${BATS_TEST_DIRNAME:-$(dirname "${BASH_SOURCE[0]}")}/../scripts" && pwd)"
 REPO_ROOT="$(cd "$SCRIPTS/.." && pwd)"
 # the tmux-session-tag plugin hook, resolved from the repo root (not $HOME).
-HOOK_SCRIPT="$REPO_ROOT/tmux-session-tag/scripts/tag-pane.sh"
+HOOK_SCRIPT="$REPO_ROOT/scripts/tag-pane.sh"
 
 # --- isolation -------------------------------------------------------------
 

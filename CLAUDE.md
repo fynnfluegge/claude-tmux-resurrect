@@ -15,6 +15,7 @@ There is nothing to build. The tests need `brew install bats-core` or `apt insta
 bats tests/                                             # all tests
 bats tests/test_session_restore.bats                    # one file
 bats tests/test_session_restore.bats -f 'new window'    # tests whose name matches a regex
+claude plugin validate .                                # after a change in .claude-plugin/ or hooks/
 ```
 
 **Never run the scripts or `claude-tmux-resurrect.tmux` directly.** You are probably inside tmux
@@ -28,9 +29,9 @@ the `.tmux` file changes hooks and keys. To try something for real, start a sepa
 Two pane options, the tags, connect everything: `@wt_agent` (`claude` or `codex`) and `@wt_session` (the
 session id). A pane without them is not saved.
 
-1. **Tag.** `tmux-session-tag/` is a Claude Code plugin with a `SessionStart` and a `SessionEnd` hook. It
-   has to be linked into `~/.claude/skills/`. `tag-pane.sh` gets the id from `$CLAUDE_CODE_SESSION_ID`, so
-   it is right for the picker of `claude --resume`, `--continue` and `/clear` too. `tmux-worktree` in the
+1. **Tag.** This repo is also a Claude Code plugin, `tmux-session-tag`: `hooks/hooks.json` runs
+   `scripts/tag-pane.sh` at `SessionStart` and `SessionEnd`. It gets the id from `$CLAUDE_CODE_SESSION_ID`,
+   so it is right for the picker of `claude --resume`, `--continue` and `/clear` too. `tmux-worktree` in the
    dotfiles sets the same tags for the windows it opens, so renaming a tag breaks it.
 2. **Save.** `tmux-session-save` writes one row per tagged pane whose agent still runs, to
    `~/.local/share/tmux/tmux-worktree/sessions.tsv`. For claude it takes the id from
@@ -40,6 +41,17 @@ session id). A pane without them is not saved.
 
 `claude-tmux-resurrect.tmux` runs save and restore from tmux-resurrect's `post-save-all` and
 `post-restore-all` hooks. It must not turn on tmux-continuum: sessions are only saved on a key press.
+
+## The Claude Code plugin
+
+Claude loads the whole repo as the plugin, either from a link in `~/.claude/skills/` or from its own copy
+(`claude plugin install`, which reads `.claude-plugin/marketplace.json`).
+
+- The dotfiles link to the top of this repo. If `.claude-plugin/` or `hooks/` moves, the hook stops
+  running without an error.
+- Raise `version` in `.claude-plugin/plugin.json` when the hook changes. Claude only updates its own copy
+  when that number is a new one.
+- A `skills/`, `commands/` or `agents/` folder at the top would be loaded in every session of every user.
 
 ## Portability
 

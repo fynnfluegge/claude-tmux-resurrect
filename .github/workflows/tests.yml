@@ -28,7 +28,7 @@ jobs:
           fi
       - name: Shell syntax check
         run: |
-          for f in claude-tmux-resurrect.tmux scripts/* tmux-session-tag/scripts/*; do
+          for f in claude-tmux-resurrect.tmux scripts/*; do
             echo "bash -n $f"
             bash -n "$f"
           done
