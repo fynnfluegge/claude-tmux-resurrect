@@ -8,7 +8,7 @@ after a restart, but it does **not** bring back the running agent process or its
 conversation. This plugin fills that gap: it snapshots each agent window's exact
 session id and resumes it into the restored window.
 
-<img width="800" alt="claude-tmux-resurrect" src="https://github.com/user-attachments/assets/2619653d-89f0-4378-9052-b659b4abd9c3" />
+<img width="1200" alt="claude-tmux-resurrect-demo" src="https://github.com/user-attachments/assets/f6545554-95d8-4285-9057-3f1e39b60d4b" />
 
 ## Install
 
@@ -21,12 +21,19 @@ Needs tmux 3.3 or newer and [tpm](https://github.com/tmux-plugins/tpm).
    set -g @plugin 'fynnfluegge/claude-tmux-resurrect'
    ```
 
-2. Link the Claude Code hook that comes with the plugin into your skills folder. It notes
-   which session runs in which pane. Without it, a `claude` you start yourself isn't saved.
+2. Install the Claude Code hook that comes with the plugin. It notes which session runs in
+   which pane. Without it, a `claude` you start yourself isn't saved.
+
+   ```sh
+   claude plugin install tmux-session-tag --marketplace fynnfluegge/claude-tmux-resurrect
+   ```
+
+   This needs Claude Code 2.1.275 or newer, and Claude keeps its own copy of the hook.
+   To use the copy that tpm has downloaded, so that both are updated together, link it instead:
 
    ```sh
    mkdir -p ~/.claude/skills
-   ln -s ~/.tmux/plugins/claude-tmux-resurrect/tmux-session-tag ~/.claude/skills/tmux-session-tag
+   ln -s ~/.tmux/plugins/claude-tmux-resurrect ~/.claude/skills/tmux-session-tag
    ```
 
    If your config is `~/.config/tmux/tmux.conf`, tpm installs to `~/.config/tmux/plugins`
@@ -52,7 +59,8 @@ Claude loads the hook when it starts. For sessions that are running already, see
 | `scripts/tmux-session-restore` | Resume each saved session into its window (fzf, or `--all`) |
 | `scripts/tmux-session-migrate` | Retro-tag sessions that were already running |
 | `scripts/tmux-agent-lib` | Helpers shared by the three scripts above |
-| `tmux-session-tag/` | Claude Code plugin: tags ad-hoc `claude` panes at launch |
+| `scripts/tag-pane.sh` | Claude Code hook: tags ad-hoc `claude` panes at launch |
+| `.claude-plugin/`, `hooks/hooks.json` | Make this repo the Claude Code plugin `tmux-session-tag`, which brings that hook |
 
 Snapshot file: `${XDG_DATA_HOME:-~/.local/share}/tmux/tmux-worktree/sessions.tsv`
 (`sessions.tsv.bak` is the last snapshot of the *previous* tmux server; saving again never
@@ -70,8 +78,8 @@ and `@wt_agent` (`claude` / `codex`) tag. A pane is tagged in one of three ways:
    it opens. There is no hook for codex, so a `codex` you start yourself isn't saved.
 2. **Ad-hoc `claude`** — the `tmux-session-tag` plugin's `SessionStart` hook tags
    the current pane with `$CLAUDE_CODE_SESSION_ID` whenever claude starts, resumes,
-   clears, or forks. Once it's linked into `~/.claude/skills/` (see [Install](#install)),
-   it loads in every session, with no `settings.json` edit. A `SessionEnd` hook removes
+   clears, or forks. Once it's installed or linked (see [Install](#install)),
+   it loads in every session, without you editing `settings.json`. A `SessionEnd` hook removes
    the tag again, and a claude started *by* another claude (e.g. `claude -p` in a script)
    never takes over the pane.
 3. **Migration** — `tmux-session-migrate` retro-tags panes that were already
