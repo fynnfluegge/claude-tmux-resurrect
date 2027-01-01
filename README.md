@@ -28,7 +28,8 @@ Needs tmux 3.3 or newer and [tpm](https://github.com/tmux-plugins/tpm).
    claude plugin install tmux-session-tag --marketplace fynnfluegge/claude-tmux-resurrect
    ```
 
-   This needs Claude Code 2.1.275 or newer, and Claude keeps its own copy of the hook.
+   This needs Claude Code 2.1.292 or newer, and Claude keeps its own copy of the hook.
+   Update that copy with `claude plugin update tmux-session-tag@claude-tmux-resurrect`.
    To use the copy that tpm has downloaded, so that both are updated together, link it instead:
 
    ```sh
